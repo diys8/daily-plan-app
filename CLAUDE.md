@@ -118,3 +118,26 @@ is always available.
 
 She is not technical. Summarise what you're about to do in plain language and
 wait for a go-ahead. Don't show code unless asked. Keep it short.
+
+---
+
+## Blocks — the separate schedule app (added 2026-12-16)
+
+A second, deliberately minimal app in `blocks/`: shows the current block with a
+countdown, the next block, a "did you do it?" check-in after each block, a daily
+score and a streak. Weekday + weekend templates, edited in-app. It shares the
+Supabase project and the `person` row with Daily Plan but nothing else.
+
+- Files: `blocks/index.html`, `app.js` (render + clock), `db.js` (all DB calls,
+  `save()`), `util.js` (`esc()` etc.), `styles.css`, `sw.js`, vendored
+  `vendor/supabase.js` (no CDN at runtime).
+- Tables: `blocks_block`, `blocks_log`, `blocks_push`, `blocks_sent` (server
+  only). Migrations `20261216120000_*` and `20261216120100_*`.
+- Push: edge function `blocks-notify`, run every minute by cron job
+  `blocks-notify`. Start of block, 10 min before end, nudge 5 min after end if
+  unanswered. It connects with `SUPABASE_DB_URL` because the REST gateway was
+  rejecting the service key ("JWT issued at future") — the same error makes
+  Daily Plan's `notify` return 403 every minute.
+- Laptop mini mode uses Document Picture-in-Picture (Chrome/Edge), falling back
+  to a small `?mini=1` popup.
+- Open with `?u=<person slug>` once; the code is remembered per device.
