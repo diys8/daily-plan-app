@@ -42,7 +42,7 @@ export async function findPerson(slug) {
 }
 
 export async function loadBlocks(personId) {
-  return read(sb.from("blocks_block").select("id,template,start_time,end_time,title,items")
+  return read(sb.from("blocks_block").select("id,template,start_time,end_time,title,items,tips")
     .eq("person_id", personId).order("start_time"), "your schedule");
 }
 
@@ -63,7 +63,7 @@ export function upsertLog(personId, blockId, date, row) {
 
 export function insertBlock(personId, vals) {
   return save(sb.from("blocks_block").insert({ person_id: personId, ...vals })
-    .select("id,template,start_time,end_time,title,items").single());
+    .select("id,template,start_time,end_time,title,items,tips").single());
 }
 
 export function updateBlock(id, fields) {

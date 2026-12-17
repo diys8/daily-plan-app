@@ -1,0 +1,45 @@
+/* Blocks design tokens — the single source for colour, type, space and shape.
+   Documented in docs/blocks-design.md. Change values here, never inline. */
+:root {
+  /* Ground */
+  --bg:        #EEEAFB;  /* lilac page */
+  --bg-deep:   #E1D9F8;  /* week strip, tabs track */
+  --surface:   #FFFFFF;  /* edit cards, inputs, chips */
+  --line:      #DCD4F3;  /* borders on light surfaces */
+
+  /* Ink */
+  --ink:       #1E1530;  /* primary text (plum black) */
+  --ink-2:     #564C6E;  /* secondary text */
+  --ink-3:     #7C7396;  /* labels, times, meta */
+
+  /* The "now" card */
+  --plum:      #241A33;
+  --plum-2:    #3A2D4E;  /* track, inner panels on plum */
+  --on-plum:   #FFFFFF;
+  --on-plum-2: #B9AFCF;
+
+  /* Action: one colour means "tap me" — violet on light, lime on plum */
+  --act:       #6B4EE6;
+  --on-act:    #FFFFFF;
+  --lime:      #D7F25A;
+  --on-lime:   #1E1530;
+
+  /* Block colours rotate in this order; each has a deeper tone for its face */
+  --b1: #CBBEFB;  --b1-face: #9F86F3;   /* lilac */
+  --b2: #DDF27D;  --b2-face: #B3D23B;   /* lime  */
+  --b3: #F7B8E4;  --b3-face: #E77CC8;   /* pink  */
+  --b4: #B7CAFB;  --b4-face: #7F9EF2;   /* blue  */
+
+  --danger:    #D93F4C;
+
+  /* Type */
+  --font: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --t-xs: 12px; --t-sm: 14px; --t-md: 16px; --t-lg: 20px; --t-xl: 28px; --t-hero: 56px;
+
+  /* Space (4-pt scale) */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
+
+  /* Shape */
+  --r-sm: 12px; --r-md: 20px; --r-lg: 28px; --r-pill: 999px;
+  --shadow: 0 8px 24px rgba(36, 26, 51, .10);
+}

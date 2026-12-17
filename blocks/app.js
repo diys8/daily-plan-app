@@ -26,6 +26,7 @@ const ICON = {
   edit: '<svg viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
   trash: '<svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>',
   check: '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+  bulb: '<svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg>',
 };
 
 // ---------- time & data helpers ----------
@@ -197,9 +198,11 @@ async function popOut() {
   if ("documentPictureInPicture" in window) {
     try {
       const w = await window.documentPictureInPicture.requestWindow({ width: 320, height: 170 });
-      const link = w.document.createElement("link");
-      link.rel = "stylesheet"; link.href = new URL("styles.css", location.href).href;
-      w.document.head.appendChild(link);
+      for (const css of ["tokens.css", "styles.css"]) {
+        const link = w.document.createElement("link");
+        link.rel = "stylesheet"; link.href = new URL(css, location.href).href;
+        w.document.head.appendChild(link);
+      }
       w.document.title = "Blocks";
       w.document.body.className = "mini";
       w.document.body.innerHTML = '<div id="app"></div>';
@@ -225,8 +228,8 @@ async function editField(el) {
   const b = S.blocks.find((x) => x.id === id); if (!b) return;
   const f = el.dataset.f;
   let fields;
-  if (f === "items") {
-    fields = { items: el.value.split("\n").map((s) => s.trim()).filter(Boolean).slice(0, 8) };
+  if (f === "items" || f === "tips") {
+    fields = { [f]: el.value.split("\n").map((s) => s.trim()).filter(Boolean).slice(0, 8) };
   } else if (f === "title") {
     const v = el.value.trim();
     if (!v) { el.value = b.title; showError("A block needs a name."); return; }
@@ -243,7 +246,7 @@ async function editField(el) {
   Object.assign(b, fields);
   if (await updateBlock(id, fields)) { showToast("Saved"); }
   else Object.assign(b, before);
-  if (f !== "items" && f !== "title") render(true);
+  if (f !== "items" && f !== "tips" && f !== "title") render(true);
 }
 
 async function addBlock() {
@@ -251,7 +254,7 @@ async function addBlock() {
   const last = list[list.length - 1];
   let s = last ? toMin(last.end_time) : 9 * 60;
   if (s > 23 * 60 + 58) s = 23 * 60 + 58;
-  const vals = { template: S.editTpl, start_time: minToTime(s), end_time: minToTime(Math.min(s + 60, 23 * 60 + 59)), title: "New block", items: [] };
+  const vals = { template: S.editTpl, start_time: minToTime(s), end_time: minToTime(Math.min(s + 60, 23 * 60 + 59)), title: "New block", items: [], tips: [] };
   const nb = await insertBlock(S.person.id, vals);
   if (nb) { S.blocks.push(nb); render(true); const el = document.querySelector(`[data-block="${nb.id}"] [data-f="title"]`); if (el) { el.focus(); el.select(); } }
 }
@@ -262,7 +265,115 @@ async function removeBlock(id) {
   if (await deleteBlock(id)) { S.blocks = S.blocks.filter((x) => x.id !== id); render(true); showToast("Deleted"); }
 }
 
+// ---------- suggestions ----------
+
+const GENERAL_TIPS = [
+  "Tap Start the moment a block begins. The first two minutes are the hardest part.",
+  "Put your phone in another room for focus blocks.",
+  "If a block feels too big, do just 10 minutes of it. Partly still counts.",
+  "Check in honestly. The 'No' days show you which blocks need moving.",
+  "Add a tip to your hardest block in Edit. It shows up the moment that block starts.",
+];
+
+function daysBack(n) {
+  const out = [];
+  const d = new Date();
+  for (let i = 1; i <= n; i++) { d.setDate(d.getDate() - 1); out.push(new Date(d)); }
+  return out;
+}
+
+// A day only counts as evidence if she used the app that day.
+function usedDays(n) {
+  const used = new Set(Object.keys(S.logs).map((k) => k.split("|")[0]));
+  return daysBack(n).filter((d) => used.has(dateStr(d)));
+}
+
+function history(b, n) {
+  return usedDays(28).filter((d) => templateFor(d) === b.template).slice(0, n).map((d) => logOf(b.id, dateStr(d)));
+}
+
+function patterns() {
+  const out = [];
+  const list = todayBlocks();
+  list.forEach((b) => {
+    const h = history(b, 3);
+    if (h.length === 3 && h.every((l) => l.answer !== "yes")) {
+      out.push(`You've missed ${b.title} three times in a row. Try a shorter version, or move it to a time you're fresher.`);
+    }
+  });
+  let best = null;
+  list.forEach((b) => {
+    const h = history(b, 7);
+    if (h.length < 4) return;
+    const yes = h.filter((l) => l.answer === "yes").length;
+    if (yes / h.length >= 0.8 && (!best || yes / h.length > best.rate)) best = { b, yes, n: h.length, rate: yes / h.length };
+  });
+  if (best) out.push(`${best.b.title} is your most reliable block (${best.yes} of the last ${best.n}). Put a hard task right after it to ride the momentum.`);
+  const withStart = [], without = [];
+  usedDays(28).forEach((d) => blocksFor(templateFor(d)).forEach((b) => {
+    const l = logOf(b.id, dateStr(d));
+    if (l.answer) (l.started_at ? withStart : without).push(l.answer === "yes" ? 1 : 0);
+  }));
+  if (withStart.length >= 5 && without.length >= 5) {
+    const a = Math.round((withStart.reduce((x, y) => x + y, 0) / withStart.length) * 100);
+    const c = Math.round((without.reduce((x, y) => x + y, 0) / without.length) * 100);
+    if (a - c >= 20) out.push(`When you tap Start you finish ${a}% of blocks, vs ${c}% when you don't. Tap Start every time.`);
+  }
+  return out;
+}
+
+// One suggestion per day, so it doesn't flicker between redraws.
+function todaysHint() {
+  const p = patterns();
+  const seed = new Date().getDate();
+  if (p.length) return { kind: "Pattern", text: p[seed % p.length] };
+  return { kind: "Tip", text: GENERAL_TIPS[seed % GENERAL_TIPS.length] };
+}
+
+function summary() {
+  const list = todayBlocks();
+  const did = [], part = [], slipped = [];
+  list.forEach((b) => {
+    const a = logOf(b.id).answer;
+    (a === "yes" ? did : a === "partly" ? part : slipped).push(b.title);
+  });
+  const p = patterns();
+  const tomorrow = slipped.length
+    ? `Tomorrow, tap Start on ${slipped[0]} the minute it begins.`
+    : p[0] || "Same again tomorrow. You nailed it.";
+  return { did, part, slipped, tomorrow };
+}
+
 // ---------- rendering ----------
+
+// Blob faces: mood mirrors the block's state so progress is visible at a glance.
+function face(mood) {
+  const eyesOpen = '<circle class="dot" cx="24" cy="29" r="3.4"/><circle class="dot" cx="40" cy="29" r="3.4"/>';
+  const parts = {
+    sleepy: '<path class="feat" d="M19 30q4.5 4 9 0M36 30q4.5 4 9 0"/><path class="feat" d="M29 42h6"/>',
+    awake: eyesOpen + '<path class="feat" d="M25 39q7 6 14 0"/>',
+    happy: '<path class="feat" d="M19 31q4.5-5 9 0M36 31q4.5-5 9 0"/><path class="feat" d="M22 38q10 11 20 0"/><circle class="cheek" cx="17" cy="38" r="4"/><circle class="cheek" cx="47" cy="38" r="4"/>',
+    meh: eyesOpen + '<path class="feat" d="M24 42q4-3 8 0t8 0"/>',
+    flat: eyesOpen + '<path class="feat" d="M25 42h14"/>',
+    worried: eyesOpen + '<circle class="feat" cx="32" cy="42" r="3.5"/>',
+  };
+  return `<svg class="face" viewBox="0 0 64 64" aria-hidden="true"><path class="body" d="M32 5c15 0 27 9 27 26S48 60 32 60 5 48 5 31 17 5 32 5z"/>${parts[mood]}</svg>`;
+}
+
+function moodOf(b, min) {
+  const a = logOf(b.id).answer;
+  if (a === "yes") return "happy";
+  if (a === "partly") return "meh";
+  if (a === "no") return "flat";
+  if (toMin(b.end_time) <= min) return "worried";
+  if (toMin(b.start_time) <= min) return "awake";
+  return "sleepy";
+}
+
+function hhmm(iso) {
+  const d = new Date(iso);
+  return fmt(String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"));
+}
 
 function checklist(b, interactive) {
   const items = Array.isArray(b.items) ? b.items : [];
@@ -273,6 +384,12 @@ function checklist(b, interactive) {
       <span class="box">${done.includes(i) ? ICON.check : ""}</span><span>${esc(t)}</span></button></li>`).join("")}</ul>`;
 }
 
+function tipsBox(b) {
+  const tips = Array.isArray(b.tips) ? b.tips : [];
+  if (!tips.length) return "";
+  return `<div class="tips">${tips.map((t) => `<div>${ICON.bulb}<span>${esc(t)}</span></div>`).join("")}</div>`;
+}
+
 function answerButtons(id, cls = "") {
   const a = logOf(id).answer;
   return `<div class="answers ${cls}">
@@ -280,84 +397,24 @@ function answerButtons(id, cls = "") {
   </div>`;
 }
 
-function checkinCard(min) {
-  const p = pendingCheckins(min);
-  if (!p.length) return "";
-  const b = p[0];
-  return `<section class="checkin">
-    <div class="ci-q">Did you do <b>${esc(b.title)}</b>?</div>
-    <div class="ci-meta">${fmt(b.start_time)}–${fmt(b.end_time)}${p.length > 1 ? ` · ${p.length - 1} more to check in below` : ""}</div>
-    ${answerButtons(b.id)}
-  </section>`;
-}
-
-function mainCard(pos, n) {
-  const { cur, next, list } = pos;
-  if (!list.length) {
-    return `<section class="card"><div class="label">Nothing planned</div><div class="title">No blocks for today</div>
-      <button class="btn" data-act="edit">Add blocks</button></section>`;
-  }
-  if (cur) {
-    const s = toMin(cur.start_time) * 60, e = toMin(cur.end_time) * 60;
-    const pct = Math.min(100, Math.max(0, ((n.secs - s) / (e - s)) * 100));
-    const lg = logOf(cur.id);
-    const started = lg.started_at ? new Date(lg.started_at) : null;
-    return `<section class="card">
-      <div class="label">Now · until ${fmt(cur.end_time)}</div>
-      <div class="title">${esc(cur.title)}</div>
-      <div class="cd"><span data-cd="${cur.end_time}">${countdown(e - n.secs)}</span> left</div>
-      <div class="bar"><i data-bar style="width:${pct.toFixed(1)}%"></i></div>
-      ${started
-        ? `<div class="started">Started ${fmt(String(started.getHours()).padStart(2, "0") + ":" + String(started.getMinutes()).padStart(2, "0"))}</div>`
-        : `<button class="btn big" data-act="start" data-id="${cur.id}">Start</button>`}
-      ${checklist(cur, true)}
-      ${next ? `<div class="next">Next · <b>${esc(next.title)}</b> at ${fmt(next.start_time)}</div>` : `<div class="next">Last block of the day</div>`}
-    </section>`;
-  }
-  if (next) {
-    const s = toMin(next.start_time) * 60;
-    const first = list[0] === next;
-    return `<section class="card">
-      <div class="label">${first ? "Day starts soon" : "Free time"}</div>
-      <div class="title">Next: ${esc(next.title)}</div>
-      <div class="cd">at ${fmt(next.start_time)} · in <span data-cd="${next.start_time}">${countdown(s - n.secs)}</span></div>
-      ${checklist(next, false)}
-    </section>`;
-  }
-  const sc = scoreFor(S.date, templateFor(n.d));
-  return `<section class="card"><div class="label">Day's done</div>
-    <div class="title">${sc ? `${half(sc.got)} of ${sc.total} blocks done` : "That's it for today"}</div>
-    <div class="next">Rest up. Tomorrow's first block shows here in the morning.</div></section>`;
-}
-
-function timeline(pos, min) {
-  return `<section class="timeline"><div class="tl-head">Today</div>${pos.list.map((b) => {
-    const a = logOf(b.id).answer;
-    const past = toMin(b.end_time) <= min;
-    const isCur = pos.cur && pos.cur.id === b.id;
-    const open = S.openRow === b.id;
-    const tappable = past || isCur;
-    return `<div class="tl ${isCur ? "cur" : ""} ${past ? "past" : ""}">
-      <button class="tl-row" ${tappable ? `data-act="row" data-id="${b.id}"` : "disabled"}>
-        <span class="dot ${a || (past ? "miss" : "")}"></span>
-        <span class="tl-time">${fmt(b.start_time)}</span>
-        <span class="tl-title">${esc(b.title)}</span>
-        ${tappable && !a && past ? `<span class="tl-hint">check in</span>` : ""}
-      </button>
-      ${open ? answerButtons(b.id, "small") : ""}
-    </div>`;
-  }).join("")}</section>`;
+function greeting(d) {
+  const h = d.getHours();
+  const part = h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+  const name = S.person && S.person.name ? ", " + S.person.name : "";
+  return part + name;
 }
 
 function header(n) {
   const sc = scoreFor(S.date, templateFor(n.d));
   const st = streak();
   const fine = window.matchMedia && window.matchMedia("(pointer: fine)").matches;
+  const line = [
+    n.d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }),
+    sc ? `<b>${half(sc.got)}/${sc.total}</b> done` : "",
+    st ? `<b>${st}-day streak</b>` : sc ? `${Math.round(STREAK_TARGET * 100)}% starts a streak` : "",
+  ].filter(Boolean).map((x) => `<span class="nw">${x}</span>`).join(" · ");
   return `<header class="top">
-    <div class="stats">
-      <div class="date">${n.d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })}</div>
-      <div class="score">${sc ? `Today ${half(sc.got)}/${sc.total}` : ""}${st ? ` · <b>${st}-day streak</b>` : sc ? ` · hit ${Math.round(STREAK_TARGET * 100)}% to start a streak` : ""}</div>
-    </div>
+    <div class="hello"><h1>${esc(greeting(n.d))}</h1><p>${line}</p></div>
     <div class="tools">
       <button class="icon ${alertsOn() ? "" : "nudge"}" data-act="alerts" title="${alertsOn() ? "Alerts are on" : "Turn on alerts"}" aria-label="Alerts">${ICON.bell}</button>
       ${fine ? `<button class="icon" data-act="pop" title="Pop out a small window that stays on top" aria-label="Pop out">${ICON.pop}</button>` : ""}
@@ -366,18 +423,130 @@ function header(n) {
   </header>`;
 }
 
+function weekStrip(n) {
+  const d = new Date(n.d);
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); // back to Monday
+  const out = [];
+  for (let i = 0; i < 7; i++) {
+    const ds = dateStr(d);
+    const today = ds === S.date;
+    const future = ds > S.date;
+    const sc = future ? null : scoreFor(ds, templateFor(d));
+    const p = sc ? Math.round(sc.pct * 100) : 0;
+    out.push(`<div class="day ${today ? "today" : ""} ${future ? "future" : ""}" title="${future ? "" : p + "%"}">
+      <span>${d.toLocaleDateString(undefined, { weekday: "narrow" })}</span>
+      <div class="ring" style="--p:${p}"><span>${d.getDate()}</span></div></div>`);
+    d.setDate(d.getDate() + 1);
+  }
+  return `<nav class="week" aria-label="This week">${out.join("")}</nav>`;
+}
+
+function checkinCard(min) {
+  const p = pendingCheckins(min);
+  if (!p.length) return "";
+  const b = p[0];
+  return `<section class="checkin" style="--face:var(--b3-face)">
+    ${face("worried")}
+    <div class="ci-body">
+      <div class="ci-q">Did you do ${esc(b.title)}?</div>
+      <div class="ci-meta">${fmt(b.start_time)}–${fmt(b.end_time)}${p.length > 1 ? ` · ${p.length - 1} more below` : ""}</div>
+      ${answerButtons(b.id)}
+    </div>
+  </section>`;
+}
+
+function nowCard(pos, n) {
+  const { cur, next, list } = pos;
+  if (!list.length) {
+    return `<section class="now"><div class="label">Nothing planned</div>
+      <div class="now-title" style="margin-top:8px">No blocks for today yet</div>
+      <button class="btn lime big" data-act="edit">Add blocks</button></section>`;
+  }
+  if (cur) {
+    const s = toMin(cur.start_time) * 60, e = toMin(cur.end_time) * 60;
+    const pct = Math.min(100, Math.max(0, ((n.secs - s) / (e - s)) * 100));
+    const lg = logOf(cur.id);
+    return `<section class="now">
+      <div class="label">Now · until ${fmt(cur.end_time)}</div>
+      <div class="hero" data-cd="${cur.end_time}">${countdown(e - n.secs)}</div>
+      <div class="now-title">${esc(cur.title)}</div>
+      <div class="bar"><i data-bar style="width:${pct.toFixed(1)}%"></i></div>
+      <div class="meta"><span>${lg.started_at ? "Started " + hhmm(lg.started_at) : "Not started yet"}</span>
+        <span>${next ? `Next <b>${esc(next.title)}</b> ${fmt(next.start_time)}` : "Last block today"}</span></div>
+      ${lg.started_at ? "" : `<button class="btn lime big" data-act="start" data-id="${cur.id}">Start</button>`}
+    </section>`;
+  }
+  if (next) {
+    const first = list[0] === next;
+    return `<section class="now">
+      <div class="label">${first ? "Your day starts at " + fmt(next.start_time) : "Free time · next at " + fmt(next.start_time)}</div>
+      <div class="hero" data-cd="${next.start_time}">${countdown(toMin(next.start_time) * 60 - n.secs)}</div>
+      <div class="now-title">Next: ${esc(next.title)}</div>
+    </section>`;
+  }
+  const sc = scoreFor(S.date, templateFor(n.d));
+  return `<section class="now"><div class="label">Day's done</div>
+    <div class="hero">${sc ? half(sc.got) + "/" + sc.total : "✓"}</div>
+    <div class="now-title">blocks done today</div></section>`;
+}
+
+function hintCard(pos, n) {
+  const last = pos.list[pos.list.length - 1];
+  if (last && toMin(last.end_time) <= n.min) {
+    const s = summary();
+    return `<section class="hint summary"><div class="hint-ic">${ICON.check}</div><div>
+      <div class="hint-k">Today's recap</div>
+      <ul>
+        ${s.did.length ? `<li>Did: ${esc(s.did.join(", "))}</li>` : ""}
+        ${s.part.length ? `<li>Partly: ${esc(s.part.join(", "))}</li>` : ""}
+        ${s.slipped.length ? `<li>Slipped: ${esc(s.slipped.join(", "))}</li>` : ""}
+      </ul>
+      <div class="hint-t" style="margin-top:6px"><b>Try tomorrow:</b> ${esc(s.tomorrow)}</div>
+    </div></section>`;
+  }
+  const h = todaysHint();
+  return `<section class="hint"><div class="hint-ic">${ICON.bulb}</div><div>
+    <div class="hint-k">${h.kind === "Pattern" ? "Noticed a pattern" : "Tip"}</div>
+    <div class="hint-t">${esc(h.text)}</div></div></section>`;
+}
+
+function stack(pos, min) {
+  const left = pos.list.filter((b) => toMin(b.end_time) > min).length;
+  return `<div class="stack-head"><h2>Today's blocks</h2><span>${left ? left + " to go" : "all done"}</span></div>
+  <section class="stack">${pos.list.map((b, i) => {
+    const a = logOf(b.id).answer;
+    const past = toMin(b.end_time) <= min;
+    const isCur = pos.cur && pos.cur.id === b.id;
+    const open = S.openRow === b.id;
+    const tappable = past || isCur;
+    const tag = isCur ? `<span class="blk-tag">Now</span>`
+      : a ? `<span class="blk-tag">${a === "yes" ? "Done" : a === "partly" ? "Partly" : "Skipped"}</span>`
+      : past ? `<span class="blk-tag ask">Check in</span>` : "";
+    return `<article class="blk c${(i % 4) + 1} ${isCur ? "cur" : ""} ${a ? "done-" + a : ""}">
+      <button class="blk-row" ${tappable ? `data-act="row" data-id="${b.id}"` : "disabled"} aria-label="${esc(b.title)}">
+        ${face(moodOf(b, min))}
+        <div class="blk-main"><div class="blk-title">${esc(b.title)}</div>
+          <div class="blk-time">${fmt(b.start_time)} – ${fmt(b.end_time)}</div></div>
+        ${tag}
+      </button>
+      ${isCur ? checklist(b, true) + tipsBox(b) : ""}
+      ${open ? answerButtons(b.id) : ""}
+    </article>`;
+  }).join("")}</section>`;
+}
+
 function renderNow(n) {
   const pos = position(n.min);
-  return header(n)
-    + (!alertsOn() ? `<button class="banner" data-act="alerts">Turn on alerts so Blocks can tell you when to switch</button>` : "")
-    + checkinCard(n.min) + mainCard(pos, n) + (pos.list.length ? timeline(pos, n.min) : "");
+  return header(n) + weekStrip(n)
+    + (!alertsOn() ? `<button class="banner" data-act="alerts">Turn on alerts so Blocks can tell you when to switch →</button>` : "")
+    + checkinCard(n.min) + nowCard(pos, n)
+    + (pos.list.length ? hintCard(pos, n) + stack(pos, n.min) : "");
 }
 
 function renderEdit() {
   const tpl = S.editTpl;
   const list = blocksFor(tpl);
-  return `<header class="top"><div class="stats"><div class="date">Edit schedule</div>
-      <div class="score">Changes save as you go</div></div>
+  return `<header class="top"><div class="hello"><h1>Edit schedule</h1><p>Changes save as you go</p></div>
     <div class="tools"><button class="btn small" data-act="done">Done</button></div></header>
     <div class="tabs">
       <button class="tab ${tpl === "weekday" ? "on" : ""}" data-act="tpl" data-tpl="weekday">Weekdays</button>
@@ -386,15 +555,20 @@ function renderEdit() {
     ${list.map((b, i) => {
       const prev = list[i - 1];
       const overlap = prev && toMin(b.start_time) < toMin(prev.end_time);
-      return `<div class="eb" data-block="${b.id}">
+      return `<div class="eb c${(i % 4) + 1}" data-block="${b.id}">
         <div class="eb-times">
           <input type="time" data-f="start_time" value="${b.start_time}" aria-label="Start time">
           <span>–</span>
           <input type="time" data-f="end_time" value="${b.end_time}" aria-label="End time">
+        </div>
+        <div class="eb-name">
+          <input class="eb-title" data-f="title" value="${esc(b.title)}" maxlength="80" aria-label="Block name">
           <button class="icon del" data-act="del" data-id="${b.id}" aria-label="Delete block">${ICON.trash}</button>
         </div>
-        <input class="eb-title" data-f="title" value="${esc(b.title)}" maxlength="80" aria-label="Block name">
-        <textarea data-f="items" rows="${Math.max(2, (b.items || []).length + 1)}" placeholder="What to do in this block — one per line" aria-label="Checklist">${esc((b.items || []).join("\n"))}</textarea>
+        <label>To do · one per line</label>
+        <textarea data-f="items" rows="${Math.max(2, (b.items || []).length + 1)}" placeholder="e.g. Finish chapter 3" aria-label="To do">${esc((b.items || []).join("\n"))}</textarea>
+        <label>Tips · shown when it starts</label>
+        <textarea data-f="tips" rows="${Math.max(1, (b.tips || []).length + 1)}" placeholder="e.g. Phone in another room" aria-label="Tips">${esc((b.tips || []).join("\n"))}</textarea>
         ${overlap ? `<div class="warn">Overlaps with ${esc(prev.title)}</div>` : ""}
       </div>`;
     }).join("")}
@@ -413,7 +587,7 @@ function renderMini(n) {
     const started = logOf(pos.cur.id).started_at;
     return `<div class="m-row"><div class="m-title">${esc(pos.cur.title)}</div><div class="m-cd" data-cd="${pos.cur.end_time}">${countdown(e - n.secs)}</div></div>
       <div class="bar"><i data-bar style="width:${pct.toFixed(1)}%"></i></div>
-      ${started ? "" : `<button class="btn small" data-act="start" data-id="${pos.cur.id}">Start</button>`}
+      ${started ? "" : `<button class="btn lime small" data-act="start" data-id="${pos.cur.id}">Start</button>`}
       <div class="m-next">${pos.next ? `Next · ${esc(pos.next.title)} ${fmt(pos.next.start_time)}` : "Last block today"}</div>`;
   }
   if (pos.next) {
@@ -470,7 +644,8 @@ function fire(ev) {
   const b = ev.b;
   if (ev.kind === "start") {
     chime();
-    localNotify("Time for " + b.title, ((b.items || [])[0] ? b.items[0] + " · " : "") + "Tap to start. Until " + fmt(b.end_time) + ".", "blk-start:" + b.id);
+    const first = (b.tips || [])[0] || (b.items || [])[0] || "";
+    localNotify("Time for " + b.title, (first ? first + " · " : "") + "Tap to start. Until " + fmt(b.end_time) + ".", "blk-start:" + b.id);
   } else if (ev.kind === "warn") {
     chime(true);
     localNotify("10 min left: " + b.title, ev.next ? "Next: " + ev.next.title + " at " + fmt(ev.next.start_time) + ". Start wrapping up." : "Start wrapping up.", "blk-warn:" + b.id);
@@ -524,11 +699,11 @@ function onClick(e) {
 }
 
 function askCode(msg) {
-  document.getElementById("app").innerHTML = `<section class="card gate">
-    <div class="title">Blocks</div>
-    <div class="next">${esc(msg || "Enter your access code to open your schedule.")}</div>
+  document.getElementById("app").innerHTML = `<section class="now gate">
+    <div class="hero" style="font-size:var(--t-xl)">Blocks</div>
+    <div class="label">${esc(msg || "Enter your access code to open your schedule.")}</div>
     <form id="gate"><input id="code" autocomplete="off" autocapitalize="off" placeholder="Access code" required>
-    <button class="btn big">Open</button></form></section>`;
+    <button class="btn lime big">Open</button></form></section>`;
   document.getElementById("gate").addEventListener("submit", (e) => {
     e.preventDefault();
     const v = document.getElementById("code").value.trim();

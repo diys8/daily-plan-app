@@ -59,7 +59,7 @@ Deno.serve(async (req) => {
     try { now = localNow(tz, at); } catch (_) { now = localNow("UTC", at); }
     const template = now.wd === 0 || now.wd === 6 ? "weekend" : "weekday";
 
-    const blocks = await sql`select id, start_time, end_time, title, items from blocks_block
+    const blocks = await sql`select id, start_time, end_time, title, items, tips from blocks_block
       where person_id = ${personId} and template = ${template} order by start_time`;
     const logs = await sql`select block_id, answer from blocks_log
       where person_id = ${personId} and on_date = ${now.date}`;
@@ -70,7 +70,8 @@ Deno.serve(async (req) => {
     list.forEach((b: any, i: number) => {
       const s = toMin(b.start_time), e = toMin(b.end_time);
       const next = list.find((x: any, j: number) => j > i && toMin(x.start_time) >= e) || list[i + 1];
-      const first = Array.isArray(b.items) && b.items.length ? b.items[0] : "";
+      // A tip is the most useful nudge at the start; fall back to the first task.
+      const first = (Array.isArray(b.tips) && b.tips[0]) || (Array.isArray(b.items) && b.items[0]) || "";
       events.push({ at: s, key: "start:" + b.id, title: "Time for " + b.title,
         body: (first ? first + " · " : "") + "Tap to start. Until " + fmt(b.end_time) + "." });
       if (e - s > 15) {

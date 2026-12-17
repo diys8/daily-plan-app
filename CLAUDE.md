@@ -128,7 +128,7 @@ countdown, the next block, a "did you do it?" check-in after each block, a daily
 score and a streak. Weekday + weekend templates, edited in-app. It shares the
 Supabase project and the `person` row with Daily Plan but nothing else.
 
-- Files: `blocks/index.html`, `app.js` (render + clock), `db.js` (all DB calls,
+- Files: `blocks/index.html`, `app.js` (render + clock + hints), `tokens.css`, `db.js` (all DB calls,
   `save()`), `util.js` (`esc()` etc.), `styles.css`, `sw.js`, vendored
   `vendor/supabase.js` (no CDN at runtime).
 - Tables: `blocks_block`, `blocks_log`, `blocks_push`, `blocks_sent` (server
@@ -138,6 +138,10 @@ Supabase project and the `person` row with Daily Plan but nothing else.
   unanswered. It connects with `SUPABASE_DB_URL` because the REST gateway was
   rejecting the service key ("JWT issued at future") — the same error makes
   Daily Plan's `notify` return 403 every minute.
+- Look: its own light-lilac design system (not the Daily Plan palette above),
+  defined in `blocks/tokens.css` and documented in `docs/blocks-design.md`.
+  Rotating block colours, blob faces that reflect check-in state, per-block
+  tips, rule-based pattern hints and an end-of-day recap.
 - Laptop mini mode uses Document Picture-in-Picture (Chrome/Edge), falling back
   to a small `?mini=1` popup.
 - Open with `?u=<person slug>` once; the code is remembered per device.
